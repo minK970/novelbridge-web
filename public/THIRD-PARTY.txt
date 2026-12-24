@@ -1,0 +1,4 @@
+Novel Bridge Web v0.2 includes @mlc-ai/web-llm 0.2.89.
+WebLLM is distributed under Apache License 2.0; the upstream license is included in WebLLM-LICENSE.txt.
+Source: https://github.com/mlc-ai/web-llm
+The application loads Qwen model assets separately from the official MLC model distribution. Model weights are not included in this package. Refer to the model repository for its license.
