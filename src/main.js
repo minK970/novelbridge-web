@@ -22,8 +22,16 @@ const icons={
 };
 const icon=n=>`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[n]||icons.book}"/></svg>`;
 const mark=()=>`<img src="./icon-192.png" alt="" class="brand-icon"><span>Novel<span class="brand-accent">Bridge</span></span>`;
+// WebLLM's worker can reject with a plain string instead of an Error.
+function errorMessage(error){
+ if(typeof error==='string' && error.trim())return error;
+ if(typeof error?.message==='string' && error.message.trim())return error.message;
+ if(error===undefined||error===null)return 'WebLLM이 오류 상세 정보를 반환하지 않았습니다.';
+ try{const detail=JSON.stringify(error);if(detail&&detail!=='{}')return detail}catch{}
+ try{return String(error)}catch{return '알 수 없는 AI 실행 오류'}
+}
 function showToast(s){toastEl.textContent=s;toastEl.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>toastEl.classList.remove('show'),4200)}
-async function persist(){try{await save(data)}catch(e){showToast('저장 실패: '+e.message);throw e}}
+async function persist(){try{await save(data)}catch(e){showToast('저장 실패: '+errorMessage(e));throw e}}
 function go(p){page=p;render();window.scrollTo(0,0)}
 const detailPages=['book','reader','terms','memory'];
 function navItem(p,name,i){const active=p==='library'?page==='library'||detailPages.includes(page):page===p;return`<button class="nav-button ${active?'active':''}" data-action="nav" data-page="${p}" ${active?'aria-current="page"':''}>${icon(i)}<span>${name}</span></button>`}
@@ -106,7 +114,7 @@ async function checkGPU(){
   if(!navigator.gpu)throw Error('WebGPU 미지원');
   const a=await navigator.gpu.requestAdapter();if(!a)throw Error('GPU 어댑터 없음');
   diag.gpu='지원 · '+(a.features.has('shader-f16')?'FP16 가능':'FP16 미지원 (FP32 후보)');
- }catch(e){diag.gpu=e.message}
+ }catch(e){diag.gpu=errorMessage(e)}
  try{const s=await navigator.storage.estimate();diag.storage=`사용 ${num(Math.round((s.usage||0)/1e6))}MB / 한도 ${num(Math.round((s.quota||0)/1e6))}MB`}catch{diag.storage='확인 불가'}
  render();
 }
@@ -118,12 +126,12 @@ async function loadModel(){
   const {createEngine}=await import('./engine.js');
   engineHandle=await createEngine(p=>{modelProgress=Math.min(100,Math.max(0,Math.round((p.progress||0)*100)));status=p.text||'모델 준비 중';updateJob()});
   aiLoaded=true;showToast('로컬 AI 모델 준비 완료');
- }catch(e){aiLoaded=false;showToast('모델 로드 실패: '+(e.message||String(e)));diag.gpu='모델 로드 실패: '+(e.message||String(e));}
+ }catch(e){aiLoaded=false;showToast('모델 로드 실패: '+errorMessage(e));diag.gpu='모델 로드 실패: '+errorMessage(e);}
  finally{busy='';status='';render()}
 }
 async function unload(){
  if(busy||!engineHandle)return;busy='unload';status='모델 해제 중';render();
- try{await engineHandle.engine.unload()}catch(e){showToast(e.message)}finally{engineHandle.worker.terminate();engineHandle=null;aiLoaded=false;busy='';status='';render()}
+ try{await engineHandle.engine.unload()}catch(e){showToast(errorMessage(e))}finally{engineHandle.worker.terminate();engineHandle=null;aiLoaded=false;busy='';status='';render()}
 }
 async function runCompletion(messages,onDelta){
  const stream=await engineHandle.engine.chat.completions.create({messages,temperature:0.1,top_p:0.9,max_tokens:512,stream:true});
@@ -138,7 +146,7 @@ async function sampleTranslate(text){
  if(!aiLoaded||busy)return;
  diag.text=text;diag.output='';diag.seconds=null;busy='sample';cancelled=false;status='시험 번역 중…';render();const start=performance.now();
  try{diag.output=await runCompletion([{role:'system',content:'중국어 소설을 자연스러운 한국어로 번역하라. 원문 의미를 보존하고 번역문만 출력하라.'},{role:'user',content:text}],v=>{diag.output=v;const el=$('#sample-output');if(el)el.textContent=v});diag.seconds=(performance.now()-start)/1000;showToast('실제 번역 테스트 완료')}
- catch(e){diag.output='오류 또는 중단: '+e.message;showToast(diag.output)}
+ catch(e){console.error('WebLLM test failed',e);diag.output='오류 또는 중단: '+errorMessage(e);showToast(diag.output)}
  finally{busy='';status='';render()}
 }
 async function translate(b,c,only){
@@ -159,7 +167,7 @@ async function translate(b,c,only){
    n++;render();
   }
   showToast(cancelled?'번역 중단 · 완료 문단 저장됨':'번역 작업 완료');
- }catch(e){showToast('작업 중단: '+e.message)}
+ }catch(e){showToast('작업 중단: '+errorMessage(e))}
  finally{busy='';status='';render()}
 }
 function exportData(){
@@ -202,14 +210,14 @@ async function handleClick(e){
  case 'restore':restoreData();break;
  case 'install':if(installEvent){await installEvent.prompt();installEvent=null;render()}break;
  }
- }catch(err){showToast(err.message||String(err))}
+ }catch(err){showToast(errorMessage(err))}
 }
 document.addEventListener('click',handleClick);
 document.addEventListener('submit',async e=>{
  e.preventDefault();
  if(e.target.id==='modal-form'){
   const f=e.target,button=f.querySelector('[type=submit]');button.disabled=true;
-  try{await modalAction(new FormData(f));editor.close()}catch(err){f.querySelector('.modal-error').textContent=err.message||String(err);button.disabled=false}
+  try{await modalAction(new FormData(f));editor.close()}catch(err){f.querySelector('.modal-error').textContent=errorMessage(err);button.disabled=false}
  }else if(e.target.id==='memory-form'){
   if(lock())return;const b=currentBook(),fd=new FormData(e.target);b.style=fd.get('style');b.memory=fd.get('memory');try{await persist();showToast('작품 기억 저장 완료')}catch{}
  }else if(e.target.id==='sample-form'){const text=new FormData(e.target).get('source').trim();if(text)sampleTranslate(text)}
@@ -218,5 +226,5 @@ editor.addEventListener('change',async e=>{if(e.target.id==='txt-import'){const 
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;if(page==='settings')render()});
 window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue=''}});
 if(import.meta.env?.PROD&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('Offline setup failed',e));
-try{data=validateBackup(await load())}catch(e){dbOK=false;showToast('저장소 오류: '+e.message)}
+try{data=validateBackup(await load())}catch(e){dbOK=false;showToast('저장소 오류: '+errorMessage(e))}
 render();
